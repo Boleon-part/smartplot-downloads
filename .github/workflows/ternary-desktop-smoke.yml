@@ -92,11 +92,11 @@ jobs:
           click 286 107; sleep 1.3; snap 05-plot-menu
           click 299 321; sleep 2.5; snap 06-ternary-dialog
           xdotool mousemove --sync 641 484; sleep 1.25
-          click 942 599; sleep 1.6; snap 06-color-menu
-          xdotool key Escape; sleep .5; snap 06-config-final
-          click 537 764; sleep 3; snap 07-result
-          if label 'style' 110 900 || label 'appearance' 110 900; then sleep 1.5; snap 08-style; fi
-          sleep 4
+          snap 06-config-final
+          click 537 764; sleep 3.5; snap 07-result
+          click 1287 441; xdotool key ctrl+a; xdotool type --clearmodifiers --delay 45 'Mixture composition'; sleep .6
+          click 1308 667; sleep 2; snap 08-style
+          xdotool mousemove --sync 1072 202; sleep 3; snap 09-final
           sleep 2
           SH
           xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' dbus-run-session -- bash /tmp/record-smartplot.sh
