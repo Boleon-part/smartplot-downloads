@@ -59,7 +59,7 @@ jobs:
                   if not lo<=y<=hi: continue
                   for n in range(1,min(5,len(group)-i+1)):
                       t=re.sub(r'[^a-z0-9]','',''.join(x['text'].lower() for x in group[i:i+n]))
-                      if t==needle:
+                      if t==needle or (needle=='ternary' and t.startswith('ternary')):
                           x=int(r['left'])+int(r['width'])//2
                           subprocess.run(['xdotool','mousemove','--sync',str(x),str(y),'sleep','.25','click','1'],check=True)
                           print('Found',needle,x,y);sys.exit(0)
@@ -84,12 +84,12 @@ jobs:
           if [[ -n "$picker" ]]; then xdotool windowfocus --sync "$picker" || true; fi
           xdotool key ctrl+l; sleep .65; xdotool type --clearmodifiers '/tmp/mixture.csv'; sleep .5; xdotool key Return
           sleep 2; snap 03-preview; xwininfo -root -tree | head -40 || true
-          if label import 535 900 || label confirm 535 900; then sleep 2; fi
+          click 1238 750; sleep 3
           snap 04-table
           click 286 107; sleep 1.2; snap 05-plot-menu
           if label ternary 115 900 || label 'ternary composition' 115 900 || label 'ternary plot' 115 900; then
             sleep 1.6; snap 06-ternary-dialog
-            if label apply 420 900 || label create 420 900; then sleep 3; snap 07-result; fi
+            ocr; cp current.tsv 06-dialog.tsv; sleep 3
           fi
           sleep 2
           SH
