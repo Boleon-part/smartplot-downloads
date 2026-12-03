@@ -1,4 +1,4 @@
-name: SmartPlot desktop smoke test
+name: SmartPlot desktop capture
 on:
   push:
     branches: ['test/ternary-desktop-smoke']
@@ -9,17 +9,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Install official SmartPlot 2.12 and virtual desktop
-        shell: bash
+      - name: Install verified official build
         run: |
           curl --fail --silent --show-error --location --max-time 120 'https://github.com/Boleon-part/smartplot-downloads/releases/download/v2.12.0/SmartPlot_2.12.0_amd64.deb' -o /tmp/smartplot.deb
           echo 'c3e7c162055c5723ce62a343fe0f5727a0e7a322692abf3cc22f53cab1c59fb0  /tmp/smartplot.deb' | sha256sum -c
           sudo apt-get update -qq
-          sudo apt-get install -y -qq /tmp/smartplot.deb xvfb xauth x11-utils xdotool imagemagick dbus-x11 tesseract-ocr
-      - name: Check native desktop launch
-        shell: bash
+          sudo apt-get install -y -qq /tmp/smartplot.deb xvfb xauth x11-utils xdotool imagemagick dbus-x11 tesseract-ocr ffmpeg
+      - name: Record the official app with published mixture data
         run: |
-          mkdir -p smoke-output
           cat > /tmp/mixture.csv <<'CSV'
           Run,Block,MCC_pct,SMCC_pct,DCP_pct
           1,1,67,33,0
@@ -41,84 +38,71 @@ jobs:
           17,3,100,0,0
           CSV
           # Source: https://pmc.ncbi.nlm.nih.gov/articles/PMC12002786/#tbl2
-          cat > /tmp/check-smartplot.sh <<'SH'
+          cat > /tmp/record-smartplot.sh <<'SH'
           set -euo pipefail
-          xdpyinfo | grep dimensions
           export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
-          smartplot-desktop /tmp/mixture.csv > smoke-output/app.log 2>&1 &
-          app_pid=$!
-          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
-          found=0
-          for i in $(seq 1 75); do
-            kill -0 "$app_pid" || break
-            for win in $(xdotool search --onlyvisible --class 'smartplot-desktop' 2>/dev/null || true); do
-              width=$(xwininfo -id "$win" 2>/dev/null | awk '/Width:/{print $2; exit}' || true)
-              if [[ "$width" =~ ^[0-9]+$ ]] && (( width >= 800 )); then found=1; break; fi
-            done
-            if (( i == 8 )); then import -window root smoke-output/launch.png || true; fi
-            if (( found )); then break; fi
-            sleep 1
-          done
-          xwininfo -root -tree
-          import -window root smoke-output/desktop.png
-          if (( ! found )); then tail -40 smoke-output/app.log; exit 1; fi
-          sleep 5
-          import -window root smoke-output/workspace.png
-          echo 'Official SmartPlot main-sized window is visible.'
-          click_label() {
-            import -window root /tmp/ui.png
-            tesseract /tmp/ui.png -l eng tsv 2>/dev/null >/tmp/ui.tsv
-            python3 - "$1" <<'PY'
-          import csv,sys,subprocess
-          key=sys.argv[1].lower()
-          rows=list(csv.DictReader(open('/tmp/ui.tsv'),delimiter='\t'))
-          words={}
-          for r in rows:
-              if r['text'].strip(): words.setdefault(tuple(r[x] for x in ('block_num','par_num','line_num')),[]).append(r)
-          for group in words.values():
+          D=/tmp/smartplot-capture; mkdir -p "$D"
+          cd "$D"
+          smartplot-desktop > app.log 2>&1 &
+          app=$!; trap 'kill "$app" 2>/dev/null || true' EXIT
+          snap() { import -window root "$1.png"; }
+          click() { xdotool mousemove --sync "$1" "$2"; sleep .25; xdotool click 1; }
+          ocr() { snap current; tesseract current.png stdout --psm 11 tsv 2>/dev/null > current.tsv; }
+          label() { ocr; python3 - "$1" "${2:-0}" "${3:-900}" <<'PY'
+          import csv,sys,re,subprocess
+          needle=re.sub(r'[^a-z0-9]','',sys.argv[1].lower()); lo,hi=map(int,sys.argv[2:]); groups={}
+          for r in csv.DictReader(open('current.tsv'),delimiter='\t'):
+              if r['text'].strip(): groups.setdefault(tuple(r[k] for k in ('block_num','par_num','line_num')),[]).append(r)
+          for group in groups.values():
               for i,r in enumerate(group):
-                  phrase=' '.join(s['text'].lower() for s in group[i:])
-                  if phrase.startswith(key):
-                      x=int(r['left'])+int(r['width'])//2; y=int(r['top'])+int(r['height'])//2
-                      print('Click label:',key,x,y)
-                      subprocess.run(['xdotool','mousemove','--sync',str(x),str(y),'click','1'],check=True)
-                      sys.exit(0)
-          print('Not found:',key)
-          sys.exit(1)
+                  y=int(r['top'])+int(r['height'])//2
+                  if not lo<=y<=hi: continue
+                  for n in range(1,min(5,len(group)-i+1)):
+                      t=re.sub(r'[^a-z0-9]','',''.join(x['text'].lower() for x in group[i:i+n]))
+                      if t==needle:
+                          x=int(r['left'])+int(r['width'])//2
+                          subprocess.run(['xdotool','mousemove','--sync',str(x),str(y),'sleep','.25','click','1'],check=True)
+                          print('Found',needle,x,y);sys.exit(0)
+          print('Missing',needle);sys.exit(1)
           PY
           }
-          xdotool mousemove --sync 1046 75 click 1
+          for i in $(seq 1 70); do
+            kill -0 "$app" || exit 1
+            if xwininfo -root -tree | grep -E '"SmartPlot".*1[0-9]{3}x[0-9]{3}' > /dev/null; then break; fi
+            sleep 1
+          done
+          sleep 5
+          click 1046 75; sleep 1
+          click 1250 49; sleep 2
+          snap 01-home
+          ffmpeg -nostdin -hide_banner -loglevel warning -f x11grab -framerate 24 -video_size 1440x900 -draw_mouse 1 -i "$DISPLAY" -c:v libx264 -preset ultrafast -crf 18 -pix_fmt yuv420p -t 100 take.mkv >capture.log 2>&1 &
+          rec=$!; trap 'kill -INT "$rec" 2>/dev/null || true; wait "$rec" || true; kill "$app" 2>/dev/null || true' EXIT
           sleep 1
-          xdotool mousemove --sync 1255 49 click 1
-          sleep 2
-          import -window root smoke-output/01-home.png
-          if click_label 'import data'; then
-            sleep 2
-            xdotool key ctrl+l
-            xdotool type --clearmodifiers '/tmp/mixture.csv'
-            xdotool key Return
-            sleep 3
-            import -window root smoke-output/02-import.png
-            if click_label 'import'; then
-              sleep 3
-              import -window root smoke-output/03-table.png
-              if click_label 'plot'; then
-                sleep 2
-                import -window root smoke-output/04-plot-menu.png
-                if click_label 'ternary'; then
-                  sleep 2
-                  import -window root smoke-output/05-ternary.png
-                fi
-              fi
-            fi
+          click 538 582; sleep 2; snap 02-picker
+          xdotool key ctrl+l; sleep .35; xdotool type --clearmodifiers '/tmp/mixture.csv'; sleep .5; xdotool key Return
+          sleep 4; snap 03-preview
+          if label import 535 900 || label confirm 535 900; then sleep 2; fi
+          snap 04-table
+          click 286 107; sleep 1.2; snap 05-plot-menu
+          if label ternary 115 900 || label 'ternary composition' 115 900 || label 'ternary plot' 115 900; then
+            sleep 1.6; snap 06-ternary-dialog
+            if label apply 420 900 || label create 420 900; then sleep 3; snap 07-result; fi
           fi
+          sleep 2
           SH
-          xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' dbus-run-session -- bash /tmp/check-smartplot.sh
-      - name: Save smoke-test evidence
+          xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' dbus-run-session -- bash /tmp/record-smartplot.sh
+      - name: Encrypt the transfer bundle
+        if: always()
+        run: |
+          test -d /tmp/smartplot-capture
+          echo 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURMekNDQWhlZ0F3SUJBZ0lVWVkxNE9EM3diYWpFU0lkbEdWV1NtSDdSWTEwd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0p6RWxNQ01HQTFVRUF3d2NVMjFoY25SUWJHOTBJSEpsWTI5eVpHbHVaeUIwY21GdWMyWmxjakFlRncweQpOakV5TURNd09EVXpNelJhRncweU5qRXlNRFl3T0RVek16UmFNQ2N4SlRBakJnTlZCQU1NSEZOdFlYSjBVR3h2CmRDQnlaV052Y21ScGJtY2dkSEpoYm5ObVpYSXdnZ0VpTUEwR0NTcUdTSWIzRFFFQkFRVUFBNElCRHdBd2dnRUsKQW9JQkFRQy9kWVZ0Tm1ZZ1lPS3NKbUthNXBFY0hrUEtGbjhTMjIzUklZck9QUkwwdWJpTlNRY1hDL014OHNjNQpXY0R0UERLdlVvSkVNSUVOQmRWSUxuQXY1YU9LbnBoQ095Uk9sdTZKOFlwNGJiUDRscm5rb1ZzRkRTcElvbWM0CndrVmZNLy9PYmJUNS9lVEQyZkFsNjRjYXNTZENvRTBKeE8yRGJpQWNReXBnTTdUdkV1ZHpkVDFGNko3Z2U5WlQKWUI5b2N0S0NDVllhWk5MSitOVmZDN0pJcVFoUStZait2dzh5dXZWYithdGVGMjlTTFZ3RWRtcXJGYkpNNTJXZAphNmhZc2MyeGVPTXRmN1dVbWwwWkNaUEtTTzNPSlRKU29ZQ281dTkvR3NiOC9qUDlBbFVqWXJqeG1qWXE3YlNwCmR1NXdiSDc5amp0RDZ5bnpPN3lSaFVvcjcxKzVBZ01CQUFHalV6QlJNQjBHQTFVZERnUVdCQlRremdsV2NQd25Kb2VJYStVNi83VHJqT0JsMDZEQWZCZ05WSFNNRUdEQVdnQlRremdsV2NQd25vZUlhK1U2LzdUcmpPQmwwNkRBUApCZ05WSFJNQkFmOEVCVEFEQVFIL01BMEdDU3FHU0liM0RRRUJDd1VBQTRJQkFRQzE2RTJvSjU1Z0dENHJoMmxDCjdvK0toTVRYcWFrWmdxbkpHNU9tdnlNTUlpYjd0ZFk2bVo4SlNhNWVsVlFnMGpRMDNwWjdFajFOSno1TVFXb3gKY3NnNjJKakVyL2J3OFN2a0dBcGhpODh2ZnEzU2RGM2IwRUFXZ3dHUGF6eVNtRzBoU3JnSWpxbVl1RjV1cW5XbApKQU5Mb1hyWjRYeW9qbm9GRzZMaTFqZ2ozbDVkbHRLSGxqS2dsbEEwMi84VThKNFFmQU5QYmhCQ3BGeXZ5dUJ5CnBkYzBZbFNobHVYQ3Y2L2dnZExobDN0UEkxYlZUL0JDWXVoYWJXMWxSSjB3RTh0Q29ubVJGUDZGblBYcHJoeXkKNXMxd3ZnS3d3cXpNcjFnUjVha202Qm5rUXBRUjk2TG93ZjRsajQ4M2xyV1puMWkxZDdNQ29CTjlTR29RSEFpQQpSNXVpCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K' | base64 -d > /tmp/recipient.pem
+          tar -C /tmp/smartplot-capture -cf /tmp/capture.tar .
+          openssl cms -encrypt -aes-256-gcm -binary -in /tmp/capture.tar -outform DER -out capture.cms /tmp/recipient.pem
+      - name: Transfer encrypted footage
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: smartplot-desktop-smoke
-          path: smoke-output/
+          name: smartplot-capture-encrypted
+          path: capture.cms
           retention-days: 1
-          if-no-files-found: ignore
+          if-no-files-found: error
