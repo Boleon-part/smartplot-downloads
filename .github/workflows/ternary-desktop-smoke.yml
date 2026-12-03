@@ -44,21 +44,29 @@ jobs:
           cat > /tmp/check-smartplot.sh <<'SH'
           set -euo pipefail
           xdpyinfo | grep dimensions
+          export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
           smartplot-desktop /tmp/mixture.csv > smoke-output/app.log 2>&1 &
           app_pid=$!
           trap 'kill "$app_pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 24); do
-            kill -0 "$app_pid" || { tail -30 smoke-output/app.log; exit 1; }
-            if xdotool search --onlyvisible --name 'SmartPlot' >/tmp/window-id 2>/dev/null; then break; fi
+          found=0
+          for i in $(seq 1 75); do
+            kill -0 "$app_pid" || break
+            for win in $(xdotool search --onlyvisible --class 'smartplot-desktop' 2>/dev/null || true); do
+              width=$(xwininfo -id "$win" 2>/dev/null | awk '/Width:/{print $2; exit}' || true)
+              if [[ "$width" =~ ^[0-9]+$ ]] && (( width >= 800 )); then found=1; break; fi
+            done
+            if (( i == 8 )); then import -window root smoke-output/launch.png || true; fi
+            if (( found )); then break; fi
             sleep 1
           done
-          test -s /tmp/window-id || { xwininfo -root -tree; tail -30 smoke-output/app.log; exit 1; }
-          sleep 3
           xwininfo -root -tree
           import -window root smoke-output/desktop.png
-          echo 'Official SmartPlot window is visible on the virtual desktop.'
+          if (( ! found )); then tail -40 smoke-output/app.log; exit 1; fi
+          sleep 5
+          import -window root smoke-output/workspace.png
+          echo 'Official SmartPlot main-sized window is visible.'
           SH
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' bash /tmp/check-smartplot.sh
+          xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' dbus-run-session -- bash /tmp/check-smartplot.sh
       - name: Save smoke-test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
