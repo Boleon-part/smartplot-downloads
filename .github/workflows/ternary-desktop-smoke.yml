@@ -79,8 +79,11 @@ jobs:
           rec=$!; trap 'kill -INT "$rec" 2>/dev/null || true; wait "$rec" || true; kill "$app" 2>/dev/null || true' EXIT
           sleep 1
           click 538 582; sleep 2; snap 02-picker
-          xdotool key ctrl+l; sleep .35; xdotool type --clearmodifiers '/tmp/mixture.csv'; sleep .5; xdotool key Return
-          sleep 4; snap 03-preview
+          xwininfo -root -tree | head -40 || true
+          picker=$(xdotool search --onlyvisible --name 'Open|Import|Select' 2>/dev/null | tail -1 || true)
+          if [[ -n "$picker" ]]; then xdotool windowfocus --sync "$picker" || true; fi
+          xdotool key ctrl+l; sleep .65; xdotool type --clearmodifiers '/tmp/mixture.csv'; sleep .5; xdotool key Return
+          sleep 2; snap 03-preview; xwininfo -root -tree | head -40 || true
           if label import 535 900 || label confirm 535 900; then sleep 2; fi
           snap 04-table
           click 286 107; sleep 1.2; snap 05-plot-menu
@@ -95,7 +98,7 @@ jobs:
         if: always()
         run: |
           test -d /tmp/smartplot-capture
-          echo 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURMekNDQWhlZ0F3SUJBZ0lVWVkxNE9EM3diYWpFU0lkbEdWV1NtSDdSWTEwd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0p6RWxNQ01HQTFVRUF3d2NVMjFoY25SUWJHOTBJSEpsWTI5eVpHbHVaeUIwY21GdWMyWmxjakFlRncweQpOakV5TURNd09EVXpNelJhRncweU5qRXlNRFl3T0RVek16UmFNQ2N4SlRBakJnTlZCQU1NSEZOdFlYSjBVR3h2CmRDQnlaV052Y21ScGJtY2dkSEpoYm5ObVpYSXdnZ0VpTUEwR0NTcUdTSWIzRFFFQkFRVUFBNElCRHdBd2dnRUsKQW9JQkFRQy9kWVZ0Tm1ZZ1lPS3NKbUthNXBFY0hrUEtGbjhTMjIzUklZck9QUkwwdWJpTlNRY1hDL014OHNjNQpXY0R0UERLdlVvSkVNSUVOQmRWSUxuQXY1YU9LbnBoQ095Uk9sdTZKOFlwNGJiUDRscm5rb1ZzRkRTcElvbWM0CndrVmZNLy9PYmJUNS9lVEQyZkFsNjRjYXNTZENvRTBKeE8yRGJpQWNReXBnTTdUdkV1ZHpkVDFGNko3Z2U5WlQKWUI5b2N0S0NDVllhWk5MSitOVmZDN0pJcVFoUStZait2dzh5dXZWYithdGVGMjlTTFZ3RWRtcXJGYkpNNTJXZAphNmhZc2MyeGVPTXRmN1dVbWwwWkNaUEtTTzNPSlRKU29ZQ281dTkvR3NiOC9qUDlBbFVqWXJqeG1qWXE3YlNwCmR1NXdiSDc5amp0RDZ5bnpPN3lSaFVvcjcxKzVBZ01CQUFHalV6QlJNQjBHQTFVZERnUVdCQlRremdsV2NQd25Kb2VJYStVNi83VHJqT0JsMDZEQWZCZ05WSFNNRUdEQVdnQlRremdsV2NQd25vZUlhK1U2LzdUcmpPQmwwNkRBUApCZ05WSFJNQkFmOEVCVEFEQVFIL01BMEdDU3FHU0liM0RRRUJDd1VBQTRJQkFRQzE2RTJvSjU1Z0dENHJoMmxDCjdvK0toTVRYcWFrWmdxbkpHNU9tdnlNTUlpYjd0ZFk2bVo4SlNhNWVsVlFnMGpRMDNwWjdFajFOSno1TVFXb3gKY3NnNjJKakVyL2J3OFN2a0dBcGhpODh2ZnEzU2RGM2IwRUFXZ3dHUGF6eVNtRzBoU3JnSWpxbVl1RjV1cW5XbApKQU5Mb1hyWjRYeW9qbm9GRzZMaTFqZ2ozbDVkbHRLSGxqS2dsbEEwMi84VThKNFFmQU5QYmhCQ3BGeXZ5dUJ5CnBkYzBZbFNobHVYQ3Y2L2dnZExobDN0UEkxYlZUL0JDWXVoYWJXMWxSSjB3RTh0Q29ubVJGUDZGblBYcHJoeXkKNXMxd3ZnS3d3cXpNcjFnUjVha202Qm5rUXBRUjk2TG93ZjRsajQ4M2xyV1puMWkxZDdNQ29CTjlTR29RSEFpQQpSNXVpCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K' | base64 -d > /tmp/recipient.pem
+          echo 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURMekNDQWhlZ0F3SUJBZ0lVWVkxNE9EM3diYWpFU0lkbEdWV1NtSDdSWTEwd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0p6RWxNQ01HQTFVRUF3d2NVMjFoY25SUWJHOTBJSEpsWTI5eVpHbHVaeUIwY21GdWMyWmxjakFlRncweQpOakV5TURNd09EVXpNelJhRncweU5qRXlNRFl3T0RVek16UmFNQ2N4SlRBakJnTlZCQU1NSEZOdFlYSjBVR3h2CmRDQnlaV052Y21ScGJtY2dkSEpoYm5ObVpYSXdnZ0VpTUEwR0NTcUdTSWIzRFFFQkFRVUFBNElCRHdBd2dnRUsKQW9JQkFRQy9kWVZ0Tm1ZZ1lPS3NKbUthNXBFY0hrUEtGbjhTMjIzUklZck9QUkwwdWJpTlNRY1hDL014OHNjNQpXY0R0UERLdlVvSkVNSUVOQmRWSUxuQXY1YU9LbnBoQ095Uk9sdTZKOFlwNGJiUDRscm5rb1ZzRkRTcElvbWM0CndrVmZNLy9PYmJUNS9lVEQyZkFsNjRjYXNTZENvRTBKeE8yRGJpQWNReXBnTTdUdkV1ZHpkVDFGNko3Z2U5WlQKWUI5b2N0S0NDVllhWk5MSitOVmZDN0pJcVFoUStZait2dzh5dXZWYithdGVGMjlTTFZ3RWRtcXJGYkpNNTJXZAphNmhZc2MyeGVPTXRmN1dVbWwwWkNaUEtTTzNPSlRKU29ZQ281dTkvR3NiOC9qUDlBbFVqWXJqeG1qWXE3YlNwCmR1NXdiSDc5amp0RDZ5bnpPN3lSaFVvcjcxKzVBZ01CQUFHalV6QlJNQjBHQTFVZERnUVdCQlRremdsV2NQd24Kb2VJYStVNi83VHJqT0JsMDZEQWZCZ05WSFNNRUdEQVdnQlRremdsV2NQd25vZUlhK1U2LzdUcmpPQmwwNkRBUApCZ05WSFJNQkFmOEVCVEFEQVFIL01BMEdDU3FHU0liM0RRRUJDd1VBQTRJQkFRQzE2RTJvSjU1Z0dENHJoMmxDCjdvK0toTVRYcWFrWmdxbkpHNU9tdnlNTUlpYjd0ZFk2bVo4SlNhNWVsVlFnMGpRMDNwWjdFajFOSno1TVFXb3gKY3NnNjJKakVyL2J3OFN2a0dBcGhpODh2ZnEzU2RGM2IwRUFXZ3dHUGF6eVNtRzBoU3JnSWpxbVl1RjV1cW5XbApKQU5Mb1hyWjRYeW9qbm9GRzZMaTFqZ2ozbDVkbHRLSGxqS2dsbEEwMi84VThKNFFmQU5QYmhCQ3BGeXZ5dUJ5CnBkYzBZbFNobHVYQ3Y2L2dnZExobDN0UEkxYlZUL0JDWXVoYWJXMWxSSjB3RTh0Q29ubVJGUDZGblBYcHJoeXkKNXMxd3ZnS3d3cXpNcjFnUjVha202Qm5rUXBRUjk2TG93ZjRsajQ4M2xyV1puMWkxZDdNQ29CTjlTR29RSEFpQQpSNXVpCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K' | base64 -d > /tmp/recipient.pem
           tar -C /tmp/smartplot-capture -cf /tmp/capture.tar .
           openssl cms -encrypt -aes-256-gcm -binary -in /tmp/capture.tar -outform DER -out capture.cms /tmp/recipient.pem
       - name: Transfer encrypted footage
