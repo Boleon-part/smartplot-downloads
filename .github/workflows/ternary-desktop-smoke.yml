@@ -15,7 +15,7 @@ jobs:
           curl --fail --silent --show-error --location --max-time 120 'https://github.com/Boleon-part/smartplot-downloads/releases/download/v2.12.0/SmartPlot_2.12.0_amd64.deb' -o /tmp/smartplot.deb
           echo 'c3e7c162055c5723ce62a343fe0f5727a0e7a322692abf3cc22f53cab1c59fb0  /tmp/smartplot.deb' | sha256sum -c
           sudo apt-get update -qq
-          sudo apt-get install -y -qq /tmp/smartplot.deb xvfb xauth x11-utils xdotool imagemagick dbus-x11
+          sudo apt-get install -y -qq /tmp/smartplot.deb xvfb xauth x11-utils xdotool imagemagick dbus-x11 tesseract-ocr
       - name: Check native desktop launch
         shell: bash
         run: |
@@ -65,6 +65,53 @@ jobs:
           sleep 5
           import -window root smoke-output/workspace.png
           echo 'Official SmartPlot main-sized window is visible.'
+          click_label() {
+            import -window root /tmp/ui.png
+            tesseract /tmp/ui.png -l eng tsv 2>/dev/null >/tmp/ui.tsv
+            python3 - "$1" <<'PY'
+          import csv,sys,subprocess
+          key=sys.argv[1].lower()
+          rows=list(csv.DictReader(open('/tmp/ui.tsv'),delimiter='\t'))
+          words={}
+          for r in rows:
+              if r['text'].strip(): words.setdefault(tuple(r[x] for x in ('block_num','par_num','line_num')),[]).append(r)
+          for group in words.values():
+              for i,r in enumerate(group):
+                  phrase=' '.join(s['text'].lower() for s in group[i:])
+                  if phrase.startswith(key):
+                      x=int(r['left'])+int(r['width'])//2; y=int(r['top'])+int(r['height'])//2
+                      print('Click label:',key,x,y)
+                      subprocess.run(['xdotool','mousemove','--sync',str(x),str(y),'click','1'],check=True)
+                      sys.exit(0)
+          print('Not found:',key)
+          sys.exit(1)
+          PY
+          }
+          xdotool mousemove --sync 1046 75 click 1
+          sleep 1
+          xdotool mousemove --sync 1255 49 click 1
+          sleep 2
+          import -window root smoke-output/01-home.png
+          if click_label 'import data'; then
+            sleep 2
+            xdotool key ctrl+l
+            xdotool type --clearmodifiers '/tmp/mixture.csv'
+            xdotool key Return
+            sleep 3
+            import -window root smoke-output/02-import.png
+            if click_label 'import'; then
+              sleep 3
+              import -window root smoke-output/03-table.png
+              if click_label 'plot'; then
+                sleep 2
+                import -window root smoke-output/04-plot-menu.png
+                if click_label 'ternary'; then
+                  sleep 2
+                  import -window root smoke-output/05-ternary.png
+                fi
+              fi
+            fi
+          fi
           SH
           xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' dbus-run-session -- bash /tmp/check-smartplot.sh
       - name: Save smoke-test evidence
