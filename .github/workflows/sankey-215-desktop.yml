@@ -14,8 +14,10 @@ jobs:
           curl -fLsS --max-time 120 https://github.com/Boleon-part/smartplot-downloads/releases/download/v2.15.0/SmartPlot_2.15.0_amd64.deb -o /tmp/smartplot.deb
           echo 'f7720c55e6ec11950b4be8742e35962df7eefef83b9c39b3ed262ae1a426810c  /tmp/smartplot.deb' | sha256sum -c
           sudo apt-get update -qq
-          sudo apt-get install -y -qq /tmp/smartplot.deb xvfb xauth x11-utils xdotool imagemagick dbus-x11 tesseract-ocr ffmpeg fonts-noto-cjk
-      - name: Capture the official desktop app
+          sudo apt-get install -y -qq /tmp/smartplot.deb xvfb xauth x11-utils xdotool imagemagick dbus-x11 tesseract-ocr ffmpeg fonts-noto-cjk xclip tesseract-ocr-chi-sim
+      - name: Activate in SmartPlot and capture the public sample
+        env:
+          SP_CAPTURE_LICENSE: ${{ secrets.SMARTPLOT_SANKEY_CAPTURE_7C51 }}
         run: |
           mkdir -p /tmp/sankey
           # LLNL / U.S. DOE. https://flowcharts.llnl.gov/sites/flowcharts/files/2024-10/energy-2023-united-states.pdf
@@ -69,7 +71,7 @@ jobs:
           set -eu
           export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 LANG=C.UTF-8 LANGUAGE=en_US:en
           cd /tmp/sankey
-          smartplot-desktop > app.log 2>&1 &
+          env -u SP_CAPTURE_LICENSE smartplot-desktop >/dev/null 2>&1 &
           app=$!; rec=''
           cleanup() { if [ -n "$rec" ]; then kill -INT "$rec" 2>/dev/null || true; wait "$rec" || true; fi; kill "$app" 2>/dev/null || true; }
           trap cleanup EXIT
@@ -97,9 +99,23 @@ jobs:
             if xwininfo -root -tree | grep -E '"SmartPlot".*1[0-9]{3}x' >/dev/null; then break; fi
             sleep 1
           done
-          sleep 4; snap 01-home
-          click 401 229; sleep 2; snap 01-license-layout
-          exit 0
+          sleep 4
+          test -n "$SP_CAPTURE_LICENSE" || { echo 'No temporary secret was supplied'; exit 20; }
+          click 401 229; sleep 1
+          click 688 399
+          printf '%s' "$SP_CAPTURE_LICENSE" | env -u SP_CAPTURE_LICENSE xclip -selection clipboard -in >/dev/null 2>&1
+          unset SP_CAPTURE_LICENSE
+          xdotool key ctrl+v; sleep .6
+          printf '' | xclip -selection clipboard -in >/dev/null 2>&1
+          click 1027 449; sleep 10
+          import -window root -crop 640x380+460+123 +repage /tmp/authpanel.png
+          tesseract /tmp/authpanel.png stdout -l chi_sim+eng --psm 11 2>/dev/null | python3 -c 'import sys,re; s=re.sub(r"\s+","",sys.stdin.read()).lower(); print("license panel: "+("possible device limit" if re.search(r"设备.*(上限|已满|过多)|devicelimit|maximum.*devices",s) else "network message" if re.search(r"网络|network|超时|timedout",s) else "no recognized failure text"))' > authorization-note.txt
+          rm -f /tmp/authpanel.png
+          click 1046 59; sleep 1
+          import -window root -crop 80x57+1354+21 +repage /tmp/plan-badge.png
+          if ! tesseract /tmp/plan-badge.png stdout -l eng --psm 7 2>/dev/null | grep -Eq '(^|[^a-zA-Z])Plus([^a-zA-Z]|$)'; then echo 'Plus not verified: recording did not start' >> authorization-note.txt; exit 21; fi
+          echo 'Plus verified: starting recording' >> authorization-note.txt
+          click 1254 48; sleep 2; snap 01-home
           ffmpeg -nostdin -loglevel warning -f x11grab -framerate 30 -video_size 1440x900 -draw_mouse 1 -i "$DISPLAY" -c:v libx264 -threads 3 -preset ultrafast -crf 18 -pix_fmt yuv420p -t 95 take.mkv > capture.log 2>&1 &
           rec=$!; sleep 1
           word 'Import data' 280 780 200 1090 || word 'Import' 280 780 200 1090 || click 538 582
