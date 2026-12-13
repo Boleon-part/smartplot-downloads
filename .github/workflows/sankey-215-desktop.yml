@@ -98,6 +98,8 @@ jobs:
             sleep 1
           done
           sleep 4; snap 01-home
+          click 401 229; sleep 2; snap 01-license-layout
+          exit 0
           ffmpeg -nostdin -loglevel warning -f x11grab -framerate 30 -video_size 1440x900 -draw_mouse 1 -i "$DISPLAY" -c:v libx264 -threads 3 -preset ultrafast -crf 18 -pix_fmt yuv420p -t 95 take.mkv > capture.log 2>&1 &
           rec=$!; sleep 1
           word 'Import data' 280 780 200 1090 || word 'Import' 280 780 200 1090 || click 538 582
