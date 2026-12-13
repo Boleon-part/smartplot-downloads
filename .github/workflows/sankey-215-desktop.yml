@@ -1,0 +1,137 @@
+name: SmartPlot 2.15 Sankey desktop capture
+on:
+  push:
+    branches: ['test/sankey-215-desktop']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Install verified SmartPlot and recording tools
+        run: |
+          curl -fLsS --max-time 120 https://github.com/Boleon-part/smartplot-downloads/releases/download/v2.15.0/SmartPlot_2.15.0_amd64.deb -o /tmp/smartplot.deb
+          echo 'f7720c55e6ec11950b4be8742e35962df7eefef83b9c39b3ed262ae1a426810c  /tmp/smartplot.deb' | sha256sum -c
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq /tmp/smartplot.deb xvfb xauth x11-utils xdotool imagemagick dbus-x11 tesseract-ocr ffmpeg fonts-noto-cjk
+      - name: Capture the official desktop app
+        run: |
+          mkdir -p /tmp/sankey
+          # LLNL / U.S. DOE. https://flowcharts.llnl.gov/sites/flowcharts/files/2024-10/energy-2023-united-states.pdf
+          cat > /tmp/sankey/energy.csv <<'CSV'
+          Source,Target,Amount
+          太阳能,发电,0.56
+          太阳能,居民,0.24
+          太阳能,商业,0.07
+          太阳能,工业,0.02
+          核能,发电,8.1
+          水电,发电,0.81
+          风能,发电,1.5
+          地热,发电,0.06
+          地热,居民,0.04
+          地热,商业,0.02
+          天然气,发电,13.3
+          天然气,居民,4.64
+          天然气,商业,3.43
+          天然气,工业,10.9
+          天然气,交通,1.32
+          煤炭,发电,7.24
+          煤炭,商业,0.01
+          煤炭,工业,0.91
+          生物质,发电,0.33
+          生物质,居民,0.45
+          生物质,商业,0.19
+          生物质,工业,2.23
+          生物质,交通,1.79
+          石油,发电,0.17
+          石油,居民,0.97
+          石油,商业,0.94
+          石油,工业,8.53
+          石油,交通,24.8
+          净进口电力,配送电力,0.07
+          发电,配送电力,13.3
+          发电,未转化为服务,18.9
+          配送电力,居民,4.96
+          配送电力,商业,4.69
+          配送电力,工业,3.5
+          配送电力,交通,0.02
+          居民,未转化为服务,3.95
+          居民,能源服务,7.34
+          商业,未转化为服务,3.27
+          商业,能源服务,6.07
+          工业,未转化为服务,13.3
+          工业,能源服务,13.1
+          交通,未转化为服务,21.7
+          交通,能源服务,5.87
+          CSV
+          cat > /tmp/record.sh <<'SH'
+          set -eu
+          export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 LANG=C.UTF-8 LANGUAGE=en_US:en
+          cd /tmp/sankey
+          smartplot-desktop > app.log 2>&1 &
+          app=$!; rec=''
+          cleanup() { if [ -n "$rec" ]; then kill -INT "$rec" 2>/dev/null || true; wait "$rec" || true; fi; kill "$app" 2>/dev/null || true; }
+          trap cleanup EXIT
+          snap() { import -window root "$1.png"; tesseract "$1.png" "$1" --psm 11 2>/dev/null || true; }
+          click() { xdotool mousemove --sync "$1" "$2" sleep .25 click 1; }
+          word() {
+            import -window root locate.png
+            tesseract locate.png stdout --psm 11 tsv 2>/dev/null > locate.tsv
+            python3 - "$@" <<'PY'
+          import csv,sys,re,subprocess
+          norm=lambda s:re.sub('[^a-z0-9]','',s.lower())
+          needle=norm(sys.argv[1]); lo,hi,minx,maxx=map(int,sys.argv[2:]); groups={}
+          for r in csv.DictReader(open('locate.tsv'),delimiter='	'):
+            if r['text'].strip():groups.setdefault(tuple(r[k] for k in ('block_num','par_num','line_num')),[]).append(r)
+          for rs in groups.values():
+            for i,r in enumerate(rs):
+              x=int(r['left'])+int(r['width'])//2;y=int(r['top'])+int(r['height'])//2
+              if lo<=y<=hi and minx<=x<=maxx and any(norm(''.join(z['text'] for z in rs[i:i+n]))==needle for n in range(1,min(6,len(rs)-i+1))):
+                subprocess.run(['xdotool','mousemove','--sync',str(x),str(y),'sleep','.25','click','1'],check=True);sys.exit(0)
+          sys.exit(1)
+          PY
+          }
+          for i in $(seq 1 45); do
+            kill -0 "$app" || exit 1
+            if xwininfo -root -tree | grep -E '"SmartPlot".*1[0-9]{3}x' >/dev/null; then break; fi
+            sleep 1
+          done
+          sleep 4; snap 01-home
+          ffmpeg -nostdin -loglevel warning -f x11grab -framerate 30 -video_size 1440x900 -draw_mouse 1 -i "$DISPLAY" -c:v libx264 -threads 3 -preset ultrafast -crf 18 -pix_fmt yuv420p -t 95 take.mkv > capture.log 2>&1 &
+          rec=$!; sleep 1
+          word 'Import data' 280 780 200 1090 || word 'Import' 280 780 200 1090 || click 538 582
+          sleep 2; snap 02-picker
+          xdotool key ctrl+l; sleep .55
+          xdotool type --clearmodifiers '/tmp/sankey/energy.csv'; xdotool key Return
+          sleep 2; snap 03-preview
+          word Import 520 875 850 1420 || click 1238 750
+          sleep 3; snap 04-table
+          word Source 167 315 220 880 || click 542 257
+          xdotool keydown Shift_L; word Amount 167 315 400 1250 || click 987 257; xdotool keyup Shift_L
+          sleep 1; snap 05-selected
+          word Plot 72 147 105 480 || click 286 107
+          sleep 1; snap 06-menu
+          if word Sankey 120 870 140 900 || word 'Sankey Diagram' 120 870 140 900; then
+            sleep 2; snap 07-sankey-dialog
+            if word 'Multi-stage' 180 840 280 1300; then sleep 1; snap 08-multi-stage; fi
+            if word Create 470 880 280 1380 || word Plot 470 880 280 1380 || word Apply 470 880 280 1380; then sleep 4; snap 09-result; fi
+          fi
+          sleep 2
+          SH
+          xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' dbus-run-session -- bash /tmp/record.sh
+      - name: Encrypt captures for transfer
+        if: always()
+        run: |
+          test -d /tmp/sankey
+          echo 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURHVENDQWdHZ0F3SUJBZ0lVQjRVb1EySWtFRmRld0VIMU9MTWp1MllRSlVzd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0hERWFNQmdHQTFVRUF3d1JVMjFoY25SUWJHOTBJRU5oY0hSMWNtVXdIaGNOTWpZeE1qRXpNVFExTWpRMgpXaGNOTWpZeE1qRTFNVFExTWpRMldqQWNNUm93R0FZRFZRUUREQkZUYldGeWRGQnNiM1FnUTJGd2RIVnlaVENDCkFTSXdEUVlKS29aSWh2Y05BUUVCQlFBRGdnRVBBRENDQVFvQ2dnRUJBS1QzeDNETE5iNFRXSk1nWlQ0R2wxWUEKSERXRlNWZ2l0QXhxRUJEODRsTUV5TVNTektjUUxuUC9oWVdSTDRUdzlENzhLQmt4RW9reVFndmlMT0pzaWF5SQowNXhRa3JhNHpyRVMvYkFqRWk3ejJHSldheTlNREkyTEhFSHF0WnBjanJvajUvcXMvK21tQTVUMW5waUJ5ZDJPCkJsUk1OZDI2Q0hoRWlXOGdFUUgxdlhnMzdUMjJOVkVMZ3pROStLTkFsSWpWNU1xSFhnMit5SE1mRGllZjJBOEYKSFkvMGJKZTdQdzNUMjM2YjV5QWwxajlZVG55V2x5UWl4NE9TRzErWTlSaVJjd25ad1JNb2RiM2lZb1JQb3dPbQpJT3VOZzhYZlQ5N01yMGFMM2R1T01WQ0lZUzl2TTdCcEFFY2dMOGRmWTlnUEJBNXo0eVFNVFRvYkVQYTN0NzhDCkF3RUFBYU5UTUZFd0hRWURWUjBPQkJZRUZGWFV0N0M3RDROOFlrQXFnMExnY1REOHF4MlRNQjhHQTFVZEl3UVkKTUJhQUZGWFV0N0M3RDROOFlrQXFnMExnY1REOHF4MlRNQThHQTFVZEV3RUIvd1FGTUFNQkFmOHdEUVlKS29aSQpodmNOQVFFTEJRQURnZ0VCQUdnMmcvOFVUQ3c5MXZISVY4WEtzbkdqbjFvaitlRnhFQS94K0dIWXZzYkNKdGw0CndtcHo2SWw1ZSt3T09keEhlTWxzQnR0eWx6VGc5NDRxZkV3N0ltNmFnRW5hQ2Z3QTc1M3FjSkdNRFJRSlZDRHEKY2FnTVFaYmE2TXYrYUdkVGk4clI3bDdqZTZxV0p2ckw1RVN5NjcvNlNnUkJOMW50TnNkZzhBWUJSVUxheFpNdwpKSGFQQ1d5TzIvQ2xLOUNTTVBKOXlOeWZ4SWlRMjhvb211MWZxNHlYK1FPcmo0V01aUEw0MUMyWHIyRklYRXNpClBROURIVFNHWGZ2d3VKUUxCUStrUFhST1VkeFdvNm13UzV3aE5GcCtrMy84Z3ZEdlJjMFh0RmdWd0RrYnhuYm0KQjZGQ2MySUloUGZaZi9PM0JXWTNZbDdxdmZyNFFOMmpZZjFKV0dJPQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==' | base64 -d > /tmp/recipient.pem
+          tar -C /tmp/sankey -cf /tmp/record.tar .
+          openssl cms -encrypt -aes-256-gcm -binary -in /tmp/record.tar -outform DER -out capture.cms /tmp/recipient.pem
+      - name: Transfer encrypted footage
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sankey-capture-encrypted
+          path: capture.cms
+          retention-days: 1
+          if-no-files-found: error
